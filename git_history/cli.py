@@ -349,7 +349,6 @@ def file(
                     updated_columns = set()
 
                     if item_is_new or item_full_hash_has_changed:
-                        # TODO: delete-me
                         previous_item_hash = item_id_to_last_full_hash.get(item_id)
 
                         # It's either new or the content has changed - so update item and insert an item_version
@@ -393,10 +392,31 @@ def file(
                                     value = item_flattened.get(column)
                                     if value != previous_item.get(column):
                                         updated_values[column] = value
-                                        updated_columns.add(column)
+
+                                text_floats = [
+                                    column
+                                    for column, value in updated_values.items()
+                                    if isinstance(value, float)
+                                    and isinstance(previous_item.get(column), str)
+                                ]
+                                if text_floats and previous_item_hash is not None:
+                                    current_item = db[item_table].get(item_pk)
+                                    unchanged = [
+                                        column
+                                        for column in text_floats
+                                        if current_item[column] == previous_item[column]
+                                    ]
+                                    if unchanged and _matches_previous_record(
+                                        item,
+                                        previous_item,
+                                        current_item,
+                                        previous_item_hash,
+                                    ):
+                                        for column in unchanged:
+                                            del updated_values[column]
                             else:
                                 updated_values = item_flattened
-                                updated_columns.update(item_flattened.keys())
+                            updated_columns.update(updated_values)
 
                             item_version = dict(
                                 updated_values,
@@ -463,6 +483,29 @@ def _hash(record):
             "utf8"
         )
     ).hexdigest()
+
+
+def _matches_previous_record(item, previous, current, previous_hash):
+    # Equal stored text does not rule out a source type or precision change.
+    # If SQLite lost information needed to verify the prior hash, keep the delta.
+    candidate = {}
+    for column, old_value in previous.items():
+        if column in RESERVED_SET or (column not in item and old_value is None):
+            continue
+        if column in item and old_value == current[column]:
+            candidate[column] = item[column]
+            continue
+        value = item.get(column)
+        if isinstance(old_value, str):
+            try:
+                if isinstance(value, float):
+                    old_value = float(old_value)
+                elif isinstance(value, (dict, list, tuple)):
+                    old_value = json.loads(old_value)
+            except (ValueError, RecursionError):
+                pass
+        candidate[column] = old_value
+    return _hash(candidate) == previous_hash
 
 
 def jsonify_all(item):
