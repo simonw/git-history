@@ -179,6 +179,96 @@ def repo(tmpdir):
     return make_repo(tmpdir)
 
 
+def commit_measurement(repo, path, record, index):
+    path.write_text(json.dumps([dict(record, id=1)]), "utf-8")
+    subprocess.run(["git", "add", path.basename], cwd=str(repo), check=True)
+    subprocess.run(
+        git_commit + ["-m", f"measurement {index}"], cwd=str(repo), check=True
+    )
+
+
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("latitude", [37.6426283504007, 0.10000000000000002])
+def test_file_diff_respects_sqlite_column_affinity(repo, tmpdir, resume, latitude):
+    path = repo / "measurements.json"
+    db_path = str(tmpdir / "measurements.db")
+    runner = CliRunner()
+    args = ["file", db_path, str(path), "--repo", str(repo), "--id", "id"]
+    records = [
+        dict(
+            latitude=None, longitude=None, formatted=None, note=None, counter="7", units=[]
+        ),
+        dict(
+            latitude=latitude, longitude=-122.345, formatted="001.00",
+            note="None", counter="7", units=["engine"],
+        ),
+        dict(
+            latitude=latitude, longitude=-122.345, formatted="001.00",
+            note="None", counter="7", units=["truck"],
+        ),
+        dict(
+            latitude=latitude, longitude=-123.45, formatted="1.0",
+            note=None, counter="7", units=["truck"],
+        ),
+        dict(latitude=0.125, longitude=None, note=None, counter=7, units=["truck"]),
+    ]
+    for index, record in enumerate(records, 1):
+        commit_measurement(repo, path, record, index)
+        if resume and index == 2:
+            result = runner.invoke(cli, args, catch_exceptions=False)
+            assert result.exit_code == 0, result.output
+
+    result = runner.invoke(cli, args, catch_exceptions=False)
+    assert result.exit_code == 0, result.output
+
+    db = sqlite_utils.Database(db_path)
+    # The initial NULL makes sqlite-utils create the column with TEXT affinity.
+    assert db["item"].columns_dict["latitude"] is str
+    versions = list(db.query("select * from item_version_detail order by _version"))
+    assert len(versions) == len(records)
+    assert [set(json.loads(row["_changed_columns"])) for row in versions[1:]] == [
+        {"latitude", "longitude", "formatted", "note", "units"},
+        {"units"},
+        {"longitude", "formatted", "note"},
+        {"latitude", "longitude", "formatted", "counter"},
+    ]
+    assert versions[2]["latitude"] is None
+    assert versions[3]["formatted"] == "1.0"
+
+
+@pytest.mark.parametrize("change_note", [False, True])
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        pytest.param("37.5", 37.5, id="type"),
+        pytest.param(0.10000000000000002, 0.10000000000000003, id="precision"),
+    ],
+)
+def test_file_diff_retains_float_source_changes(repo, tmpdir, change_note, before, after):
+    path = repo / "measurements.json"
+    db_path = str(tmpdir / "measurements.db")
+    commit_measurement(repo, path, {"latitude": None, "note": "start"}, 1)
+    commit_measurement(repo, path, {"latitude": before, "note": "start"}, 2)
+    commit_measurement(
+        repo, path, {"latitude": after, "note": "end" if change_note else "start"}, 3
+    )
+
+    result = CliRunner().invoke(
+        cli,
+        ["file", db_path, str(path), "--repo", str(repo), "--id", "id"],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+
+    db = sqlite_utils.Database(db_path)
+    changes = db.execute(
+        "select _changed_columns from item_version_detail where _version = 3"
+    ).fetchone()[0]
+    assert set(json.loads(changes)) == (
+        {"latitude", "note"} if change_note else {"latitude"}
+    )
+
+
 def expected_create_view(namespace):
     return textwrap.dedent(
         """
