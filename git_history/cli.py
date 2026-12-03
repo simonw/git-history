@@ -97,6 +97,13 @@ def cli():
     is_flag=True,
     help="Record full copies in the item_version table, not just the columns that changed since the previous version",
 )
+@click.option(
+    "always_columns",
+    "-a",
+    "--always",
+    multiple=True,
+    help="With --id, store this column in each sparse item version, even for unchanged items. May be repeated.",
+)
 @click.option("ignore", "--ignore", multiple=True, help="Columns to ignore")
 @click.option(
     "csv_",
@@ -157,6 +164,7 @@ def file(
     start_after,
     skip_hashes,
     full_versions,
+    always_columns,
     csv_,
     dialect,
     encoding,
@@ -196,6 +204,9 @@ def file(
     version_table = "{}_version".format(namespace)
     version_detail_view = "{}_version_detail".format(namespace)
     changed_table = "{}_changed".format(namespace)
+    fixed_always_columns = (
+        () if full_versions else fix_reserved_columns(dict.fromkeys(always_columns))
+    )
 
     if csv_:
         convert = build_csv_convert_string(dialect, encoding)
@@ -341,38 +352,38 @@ def file(
                         )
 
                     item_is_new = item_id not in item_id_to_last_full_hash
-                    item_full_hash_has_changed = (
+                    item_has_changed = (
                         item_id_to_last_full_hash.get(item_id) != item_full_hash
                     )
 
-                    updated_values = {}
+                    version_values = {
+                        column: item_flattened[column]
+                        for column in fixed_always_columns
+                        if column in item_flattened
+                    }
                     updated_columns = set()
 
-                    if item_is_new or item_full_hash_has_changed:
-                        # TODO: delete-me
-                        previous_item_hash = item_id_to_last_full_hash.get(item_id)
-
-                        # It's either new or the content has changed - so update item and insert an item_version
+                    if item_has_changed or version_values:
                         item_id_to_last_full_hash[item_id] = item_full_hash
                         version = item_id_to_version.get(item_id, 0) + 1
                         item_id_to_version[item_id] = version
 
                         previous_item = None
-                        if not item_is_new:
+                        if item_has_changed and not item_is_new:
                             previous_item = get_item(db, item_table, item_id)
 
-                        # Add or update item
                         item_pk = db[item_table].lookup(
                             {"_item_id": item_id},
                             column_order=("_id", "_item_id"),
                             foreign_keys=(("_commit", "commits", "id"),),
                             pk="_id",
                         )
-                        db[item_table].update(
-                            item_pk,
-                            dict(item_flattened, _item_id=item_id, _commit=commit_pk),
-                            alter=True,
-                        )
+                        if item_has_changed:
+                            db[item_table].update(
+                                item_pk,
+                                dict(item_flattened, _item_id=item_id, _commit=commit_pk),
+                                alter=True,
+                            )
 
                         if full_versions:
                             # Record full copies in item_version
@@ -383,7 +394,7 @@ def file(
                                 _commit=commit_pk,
                             )
                         else:
-                            # Only record the columns that have changed
+                            # Add changed columns to any selected with --always.
                             if previous_item is not None:
                                 for column in (
                                     item_flattened.keys() | previous_item.keys()
@@ -392,14 +403,14 @@ def file(
                                         continue
                                     value = item_flattened.get(column)
                                     if value != previous_item.get(column):
-                                        updated_values[column] = value
+                                        version_values[column] = value
                                         updated_columns.add(column)
-                            else:
-                                updated_values = item_flattened
+                            elif item_has_changed:
+                                version_values = item_flattened
                                 updated_columns.update(item_flattened.keys())
 
                             item_version = dict(
-                                updated_values,
+                                version_values,
                                 _item=item_pk,
                                 _version=version,
                                 _commit=commit_pk,
@@ -441,7 +452,12 @@ def file(
                             )
                         else:
                             # ERROR: full has changed but no visible changes?
-                            if not item_is_new and not full_versions and debug:
+                            if (
+                                item_has_changed
+                                and not item_is_new
+                                and not full_versions
+                                and debug
+                            ):
                                 print(
                                     "Potential bug: hashchanged but no updated_columns"
                                 )
