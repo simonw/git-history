@@ -400,6 +400,47 @@ CREATE INDEX [idx_{namespace}_version__item]
     ]
 
 
+def test_file_with_always_columns(repo, tmpdir):
+    db_path = str(tmpdir / "db.db")
+    result = CliRunner().invoke(
+        cli,
+        [
+            "file",
+            db_path,
+            "items-with-reserved-columns.json",
+            "--repo",
+            str(repo),
+            "--id",
+            "_id",
+            "--always",
+            "_id",
+            "-a",
+            "rowid",
+        ],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+
+    db = sqlite_utils.Database(db_path)
+    rows = db.execute(
+        """
+        select version._id_, version.rowid_, version._item_,
+          version._changed_columns, item._commit
+        from item_version_detail as version
+          join item on item._id = version._item
+        where version._version = 2
+        order by item._id_
+        """
+    )
+    assert [
+        (id_, rowid, name, sorted(json.loads(changed)), latest_commit)
+        for id_, rowid, name, changed, latest_commit in rows
+    ] == [
+        (1, 5, None, [], 1),
+        (2, 6, "Tonic 2", ["_item_"], 2),
+    ]
+
+
 @pytest.mark.parametrize("namespace", (None, "custom"))
 def test_file_with_id_resume(repo, tmpdir, namespace):
     runner = CliRunner()

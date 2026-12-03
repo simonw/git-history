@@ -240,6 +240,8 @@ If a value was previously set but has been changed back to `null` it will still 
 
 You can use the `--full-versions` option to store full copies of the item at each version, rather than just storing the columns that have changed.
 
+With `--id` and the default version format, use `--always COLUMN` to store a selected input column in every file revision where the item has that column, even when the item is unchanged. Repeat the option to store multiple columns, for example `--always host --always status`. The `item_changed` table lists only columns that changed.
+
 #### item_version_detail view
 
 This SQL view joins `item_version` against `commits` to add three further columns: `_commit_at` with the date of the commit, and `_commit_hash` with the Git commit hash.
@@ -282,6 +284,7 @@ If you have a column with a name such as `_commit_` it will be renamed too, addi
 - `--branch TEXT` - the Git branch to analyze - defaults to `main`.
 - `--id TEXT` - as described above: pass one or more columns that uniquely identify a record, so that changes to that record can be calculated over time.
 - `--full-versions` - instead of recording just the columns that have changed in the `item_version` table record a full copy of each version of theh item.
+- `--always TEXT` - store a column in every file revision where it is present in the item. Applies to the default version format with `--id` and can be repeated.
 - `--ignore TEXT` - one or more columns to ignore - they will not be included in the resulting database.
 - `--csv` - treat the data is CSV or TSV rather than JSON, and attempt to guess the correct dialect
 - `--dialect` - use a spcific CSV dialect. Options are `excel`, `excel-tab` and `unix` - see [the Python CSV documentation](https://docs.python.org/3/library/csv.html#csv.excel) for details.
