@@ -6,6 +6,7 @@ import re
 import sqlite_utils
 import tempfile
 import textwrap
+from functools import partial
 from pathlib import Path
 from .utils import RESERVED_SET, fix_reserved_columns, jsonify_if_needed
 
@@ -140,6 +141,11 @@ def cli():
     help="Debug mode",
 )
 @click.option(
+    "--sql-log",
+    type=click.File("x", encoding="utf-8", lazy=True),
+    help="Write SQL queries and their parameters to a new file",
+)
+@click.option(
     "--silent",
     is_flag=True,
     help="Don't show progress bar",
@@ -165,6 +171,7 @@ def file(
     ignore_duplicate_ids,
     wal,
     debug,
+    sql_log,
     silent,
 ):
     "Analyze the history of a specific file and write it to SQLite"
@@ -182,7 +189,9 @@ def file(
             "Cannot use --start-at and --start-after at the same time"
         )
 
-    db = sqlite_utils.Database(database)
+    db = sqlite_utils.Database(
+        database, tracer=partial(print, file=sql_log) if sql_log is not None else None
+    )
     if wal:
         db.enable_wal()
 

@@ -179,6 +179,33 @@ def repo(tmpdir):
     return make_repo(tmpdir)
 
 
+def test_sql_log(repo, tmp_path):
+    log = tmp_path / "queries.log"
+    db_path = tmp_path / "history.db"
+    options = [
+        "file",
+        str(db_path),
+        str(repo / "items.json"),
+        "--repo",
+        str(repo),
+        "--sql-log",
+        str(log),
+        "--silent",
+    ]
+    result = CliRunner().invoke(cli, options)
+    assert result.exit_code == 0, result.output
+    trace = log.read_text(encoding="utf-8")
+    assert "INSERT INTO" in trace.upper()
+    assert "Tonic 2" in trace
+    assert "Tonic 2" not in result.output
+    assert sqlite_utils.Database(db_path)["commits"].count == 2
+
+    # Pointing the log at an existing file must not truncate it.
+    result = CliRunner().invoke(cli, options)
+    assert result.exit_code != 0
+    assert log.read_text(encoding="utf-8") == trace
+
+
 def expected_create_view(namespace):
     return textwrap.dedent(
         """
