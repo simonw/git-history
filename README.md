@@ -287,6 +287,7 @@ If you have a column with a name such as `_commit_` it will be renamed too, addi
 - `--dialect` - use a spcific CSV dialect. Options are `excel`, `excel-tab` and `unix` - see [the Python CSV documentation](https://docs.python.org/3/library/csv.html#csv.excel) for details.
 - `--encoding` - character encoding to use when reading CSV files. Defaults to `utf-8`. Use this for files encoded in other formats such as `latin-1` or `utf-16`.
 - `--skip TEXT` - one or more full Git commit hashes that should be skipped. You can use this if some of the data in your revision history is corrupted in a way that prevents this tool from working.
+- `--skip-errors` - skip commits where the `--convert` code raises an exception or the `--id` columns are missing. Each skipped commit is reported with its Git commit hash.
 - `--start-at TEXT` - skip commits prior to the specified commit hash.
 - `--start-after TEXT` - skip commits up to and including the specified commit hash, then start processing from the following commit.
 - `--convert TEXT` - custom Python code for a conversion, described below.
@@ -402,6 +403,14 @@ This conversion function expects data that looks like this:
     }
 }
 ```
+
+### Skipping bad commits
+
+If a small number of commits cannot be parsed, use `--skip-errors` to skip them and continue processing the rest of the history:
+
+    git-history file data.db data.csv --csv --id id --skip-errors
+
+This applies when the `--convert` code raises an exception or when `--id` validation fails. Each skipped commit is printed with its Git commit hash so it can be investigated later. To skip specific commits that are known to be bad, use `--skip HASH` instead.
 
 ## Development
 
