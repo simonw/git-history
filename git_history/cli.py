@@ -93,6 +93,11 @@ def cli():
     "skip_hashes", "--skip", multiple=True, help="Skip specific commit hashes"
 )
 @click.option(
+    "--skip-errors",
+    is_flag=True,
+    help="Skip commits that fail to convert or validate",
+)
+@click.option(
     "--full-versions",
     is_flag=True,
     help="Record full copies in the item_version table, not just the columns that changed since the previous version",
@@ -156,6 +161,7 @@ def file(
     start_at,
     start_after,
     skip_hashes,
+    skip_errors,
     full_versions,
     csv_,
     dialect,
@@ -270,7 +276,15 @@ def file(
             # list() to resolve generators for repeated access later
             try:
                 items = list(convert_function(content))
-            except Exception:
+            except Exception as ex:
+                if skip_errors:
+                    click.echo(
+                        "\nSkipping commit {}: {}".format(git_hash, ex),
+                        err=True,
+                    )
+                    # Remove the commit row so a later run can retry it
+                    db["commits"].delete(commit_pk)
+                    continue
                 print("\nError in commit: {}".format(git_hash))
                 raise
 
@@ -301,7 +315,20 @@ def file(
                     ).keys()
                 )
                 # Validate all items in the commit have ID columns - raises ClickException if not
-                validate_items_have_id_columns(items, ids, git_hash)
+                try:
+                    validate_items_have_id_columns(items, ids, git_hash)
+                except click.ClickException as ex:
+                    if skip_errors:
+                        click.echo(
+                            "\nSkipping commit {}: {}".format(
+                                git_hash, ex.format_message()
+                            ),
+                            err=True,
+                        )
+                        # Remove the commit row so a later run can retry it
+                        db["commits"].delete(commit_pk)
+                        continue
+                    raise
 
                 # Use this to detect IDs that are duplicated in the same commit
                 item_ids_seen_in_this_commit = set()

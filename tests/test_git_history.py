@@ -944,6 +944,106 @@ def test_skip_options(repo, tmpdir, options, expected_texts):
     assert actual_text == expected_texts
 
 
+def test_skip_errors_skips_conversion_error(repo, tmpdir):
+    path = repo / "skip-errors.json"
+    path.write_text('[{"id": 1}]', "utf-8")
+    subprocess.call(["git", "add", "skip-errors.json"], cwd=str(repo))
+    subprocess.call(git_commit + ["-m", "valid"], cwd=str(repo))
+    path.write_text("{not valid json", "utf-8")
+    subprocess.call(git_commit + ["-m", "invalid", "-a"], cwd=str(repo))
+    bad_commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=str(repo)
+    ).decode("utf-8").strip()
+    path.write_text('[{"id": 2}]', "utf-8")
+    subprocess.call(git_commit + ["-m", "valid again", "-a"], cwd=str(repo))
+    db_path = str(tmpdir / "db.db")
+    args = [
+        "file",
+        db_path,
+        str(path),
+        "--repo",
+        str(repo),
+        "--id",
+        "id",
+    ]
+    runner = CliRunner()
+    result = runner.invoke(cli, args + ["--skip-errors"], catch_exceptions=False)
+    assert result.exit_code == 0
+    output = result.output + (result.stderr or "")
+    assert "Skipping commit" in output
+    assert bad_commit in output
+    db = sqlite_utils.Database(db_path)
+    assert [r["id"] for r in db["item"].rows] == [1, 2]
+    assert db["commits"].count == 2
+
+    # The skipped commit was not recorded, so a fixed converter can retry it
+    result = runner.invoke(
+        cli,
+        args
+        + [
+            "--skip-errors",
+            "--convert",
+            "json.loads(content if content.startswith(b'[') else b'[{\"id\": 99}]')",
+        ],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0
+    db = sqlite_utils.Database(db_path)
+    assert {r["id"] for r in db["item"].rows} == {1, 2, 99}
+
+    result = runner.invoke(
+        cli,
+        [
+            "file",
+            str(tmpdir / "db-without-skip.db"),
+            str(path),
+            "--repo",
+            str(repo),
+            "--id",
+            "id",
+        ],
+    )
+    assert result.exit_code != 0
+    assert bad_commit in result.output + (result.stderr or "")
+
+
+def test_skip_errors_skips_missing_id(repo, tmpdir):
+    path = repo / "skip-missing-id.json"
+    path.write_text('[{"id": 1}]', "utf-8")
+    subprocess.call(["git", "add", "skip-missing-id.json"], cwd=str(repo))
+    subprocess.call(git_commit + ["-m", "valid"], cwd=str(repo))
+    path.write_text('[{"name": "missing id"}]', "utf-8")
+    subprocess.call(git_commit + ["-m", "missing id", "-a"], cwd=str(repo))
+    bad_commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=str(repo)
+    ).decode("utf-8").strip()
+    path.write_text('[{"id": 2}]', "utf-8")
+    subprocess.call(git_commit + ["-m", "valid again", "-a"], cwd=str(repo))
+    db_path = str(tmpdir / "db.db")
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            "file",
+            db_path,
+            str(path),
+            "--repo",
+            str(repo),
+            "--id",
+            "id",
+            "--skip-errors",
+        ],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0
+    output = result.output + (result.stderr or "")
+    assert "Skipping commit" in output
+    assert bad_commit in output
+    db = sqlite_utils.Database(db_path)
+    assert [r["id"] for r in db["item"].rows] == [1, 2]
+    assert db["commits"].count == 2
+
+
 def test_reserved_columns_are_reserved(tmpdir, repo):
     runner = CliRunner()
     db_path = str(tmpdir / "db.db")
