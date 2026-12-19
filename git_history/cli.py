@@ -282,6 +282,8 @@ def file(
                         "\nSkipping commit {}: {}".format(git_hash, ex),
                         err=True,
                     )
+                    # Remove the commit row so a later run can retry it
+                    db["commits"].delete(commit_pk)
                     continue
                 print("\nError in commit: {}".format(git_hash))
                 raise
@@ -323,6 +325,8 @@ def file(
                             ),
                             err=True,
                         )
+                        # Remove the commit row so a later run can retry it
+                        db["commits"].delete(commit_pk)
                         continue
                     raise
 

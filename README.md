@@ -410,7 +410,7 @@ If a small number of commits cannot be parsed, use `--skip-errors` to skip them 
 
     git-history file data.db data.csv --csv --id id --skip-errors
 
-This applies when the `--convert` code raises an exception or when `--id` validation fails. Each skipped commit is printed with its Git commit hash so it can be investigated later. To skip specific commits that are known to be bad, use `--skip HASH` instead.
+This applies when the `--convert` code raises an exception or when `--id` validation fails. Each skipped commit is printed with its Git commit hash so it can be investigated later. Skipped commits are not recorded as processed, so you can fix the conversion and run the command again to retry them. To skip specific commits that are known to be bad, use `--skip HASH` instead.
 
 ## Development
 

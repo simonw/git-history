@@ -974,6 +974,22 @@ def test_skip_errors_skips_conversion_error(repo, tmpdir):
     assert bad_commit in output
     db = sqlite_utils.Database(db_path)
     assert [r["id"] for r in db["item"].rows] == [1, 2]
+    assert db["commits"].count == 2
+
+    # The skipped commit was not recorded, so a fixed converter can retry it
+    result = runner.invoke(
+        cli,
+        args
+        + [
+            "--skip-errors",
+            "--convert",
+            "json.loads(content if content.startswith(b'[') else b'[{\"id\": 99}]')",
+        ],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0
+    db = sqlite_utils.Database(db_path)
+    assert {r["id"] for r in db["item"].rows} == {1, 2, 99}
 
     result = runner.invoke(
         cli,
@@ -1025,6 +1041,7 @@ def test_skip_errors_skips_missing_id(repo, tmpdir):
     assert bad_commit in output
     db = sqlite_utils.Database(db_path)
     assert [r["id"] for r in db["item"].rows] == [1, 2]
+    assert db["commits"].count == 2
 
 
 def test_reserved_columns_are_reserved(tmpdir, repo):
