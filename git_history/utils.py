@@ -14,7 +14,9 @@ RESERVED = (
     "_changed_columns",
     "rowid",
 )
-reserved_with_suffix_re = re.compile("^({})_*$".format("|".join(RESERVED)))
+reserved_with_suffix_re = re.compile(
+    r"^({})_*\Z".format("|".join(RESERVED)), re.IGNORECASE | re.ASCII
+)
 RESERVED_SET = set(RESERVED)
 
 
