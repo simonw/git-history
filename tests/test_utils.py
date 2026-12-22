@@ -44,3 +44,9 @@ def test_fix_reserved_columns_mixed_case_underscore_chain():
     }
     distinct = {"_ıd": 5, "__ID": 4}
     assert fix_reserved_columns(distinct) is distinct
+
+
+@pytest.mark.parametrize("column", ("_ID\n", "_id\n", "_ID_\n"))
+def test_fix_reserved_columns_keeps_trailing_newline(column):
+    item = {column: 1}
+    assert fix_reserved_columns(item) is item
