@@ -15,7 +15,7 @@ RESERVED = (
     "rowid",
 )
 reserved_with_suffix_re = re.compile(
-    "^({})_*$".format("|".join(RESERVED)), re.IGNORECASE | re.ASCII
+    r"^({})_*\Z".format("|".join(RESERVED)), re.IGNORECASE | re.ASCII
 )
 RESERVED_SET = set(RESERVED)
 
