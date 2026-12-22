@@ -1409,3 +1409,46 @@ def test_local_repo_with_relative_filepath(tmpdir):
         {"id": "1", "name": "Alice"},
         {"id": "2", "name": "Bob"},
     ]
+
+
+@pytest.mark.parametrize("use_id", (False, True))
+def test_mixed_case_reserved_columns(tmpdir, use_id):
+    repo_dir = tmpdir / "mixed-case"
+    repo_dir.mkdir()
+    data = {
+        "_ID": 11,
+        "_id_": 22,
+        "_Commit": "user commit",
+        "_ITEM_ID": "user item",
+        "_Version": 8,
+        "ROWID": 9,
+        "__ID": 12,
+        "_ıd": 13,
+    }
+    filename = repo_dir / "items.json"
+    filename.write_text(json.dumps([data]), "utf-8")
+    subprocess.run(["git", "init"], cwd=str(repo_dir), check=True)
+    subprocess.run(["git", "add", "items.json"], cwd=str(repo_dir), check=True)
+    subprocess.run(git_commit + ["-m", "initial"], cwd=str(repo_dir), check=True)
+    subprocess.run(["git", "branch", "-m", "main"], cwd=str(repo_dir), check=True)
+    db_path = str(tmpdir / "mixed.db")
+    args = ["file", db_path, str(filename), "--repo", str(repo_dir), "--silent"]
+    if use_id:
+        args += ["--id", "_ID", "--full-versions"]
+    result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 0, result.output
+    db = sqlite_utils.Database(db_path)
+    expected = {
+        "_ID_": 11,
+        "_id__": 22,
+        "_Commit_": "user commit",
+        "_ITEM_ID_": "user item",
+        "_Version_": 8,
+        "ROWID_": 9,
+        "__ID": 12,
+        "_ıd": 13,
+    }
+    table = "item_version" if use_id else "item"
+    row = list(db[table].rows)[0]
+    assert {column: row[column] for column in expected} == expected
+    assert isinstance(row["_commit"], int)
